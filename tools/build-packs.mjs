@@ -27,14 +27,16 @@ for (const s of srcs) {
   for (const n of NEED[app]) if (h.split(n).length !== 2) throw new Error(`${app}：找不到（或不只一個）「${n}」，原始檔結構變了，要先改 bridge.js`);
   for (const [a, b] of TEXT[app]) { if (!h.includes(a)) console.warn(`${app}：沒有找到文字「${a}」`); h = h.replaceAll(a, b); }
   for (const [a, b] of CODE[app] || []) h = h.replace(a, () => b);
-  const dir = path.dirname(s.slice(i + 1)), files = {};
+  const dir = path.dirname(s.slice(i + 1)), files = {}, sets = {};
   h = h.replace(/<script src="([\w.-]+\.js)"><\/script>/g, (_, n) => '<script>\n' + fs.readFileSync(path.join(dir, n), 'utf8') + '</script>');
   // 原始檔旁邊有 audio 資料夾，就把裡面的 mp3 一起放進題目檔，練習頁用 parent.ENG_HOST.file(檔名) 讀
   const audio = path.join(dir, 'audio');
   if (fs.existsSync(audio)) for (const n of fs.readdirSync(audio).filter(n => n.endsWith('.mp3')).sort()) {
     const raw = fs.readFileSync(path.join(dir, 'audio', n)), d = raw.toString('base64');
     if (d.length > 1000000) throw new Error(`${n} 太大，資料庫一筆放不下，請先壓小`);
-    files[n.slice(0, -4)] = { id: crypto.createHash('sha256').update(raw).digest('hex').slice(0, 12), d };
+    // FCE 聽力依試題分開（檔名開頭是 1-2- 就放進 fce-audio-1-2.engpack），題目檔才不會太大
+    const t = app === 'fce' && (/^(\d+-\d+)-/.exec(n) || [])[1];
+    (t ? sets[t] = sets[t] || {} : files)[n.slice(0, -4)] = { id: crypto.createHash('sha256').update(raw).digest('hex').slice(0, 12), d };
   }
   h = h.replaceAll('localStorage.', 'parent.ENG_HOST.store.');
   if (/\blocalStorage\s*[[,;)=]/.test(h)) throw new Error(`${app}：還有沒換掉的 localStorage`);
@@ -42,6 +44,11 @@ for (const s of srcs) {
   if (head < 6 || end < 0) throw new Error(`${app}：不是完整的網頁`);
   h = h.slice(0, head) + `<script>window.claude={use:async n=>n==='sample'?parent.ENG_HOST.ai:null}</script>` + h.slice(head, end) + '\n' + bridge + h.slice(end);
   const v = crypto.createHash('sha256').update(h + Object.values(files).map(x => x.id)).digest('hex').slice(0, 12), b = zlib.gzipSync(h, { level: 9 }).toString('base64'), parts = b.match(/.{1,900000}/gs);
-  fs.writeFileSync(path.join(out, app + '.engpack'), JSON.stringify({ app, v, parts, files }));
+  fs.writeFileSync(path.join(out, app + '.engpack'), JSON.stringify({ app, v, parts, files, ...(app === 'fce' ? { sets: true } : {}) }));
   console.log(app, v, parts.length + ' 份', Math.round(b.length / 1024) + ' KB', Object.keys(files).length + ' 個音檔');
+  for (const [t, f] of Object.entries(sets)) {
+    const b = JSON.stringify({ app, set: t, v: crypto.createHash('sha256').update(JSON.stringify(Object.values(f).map(x => x.id))).digest('hex').slice(0, 12), files: f });
+    fs.writeFileSync(path.join(out, `${app}-audio-${t}.engpack`), b);
+    console.log(`${app} ${t} 的音檔`, Object.keys(f).length + ' 個', Math.round(b.length / 1024) + ' KB');
+  }
 }

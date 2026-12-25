@@ -51,9 +51,11 @@ async function loadPack(app) {
   return html;
 }
 
+// f：跟題目檔一起上傳的音檔；a：依試題分開上傳的音檔，例如 a['1-2']
+const allFiles = m => Object.assign({}, m && m.f, ...Object.values((m && m.a) || {}));
 // 題目檔附的音檔：要用到才下載，存在這台裝置，離線也能聽
 async function loadFile(app, name) {
-  const id = ((metas[app] && metas[app].f) || {})[name];
+  const id = allFiles(metas[app])[name];
   if (!id) throw new Error('沒有這個檔案');
   let d = await idb('readonly', s => s.get('f:' + id));
   if (!d) {
@@ -281,25 +283,35 @@ async function drawAdmin() {
   box.querySelectorAll('[data-see]').forEach(b => b.onclick = () => open(b.dataset.app, studs[b.dataset.see]));
   $('#pack').onchange = async e => {
     const say = t => { $('#packmsg').textContent = t; };
-    for (const f of e.target.files) {
+    // 題目檔先傳，音檔才有地方放
+    for (const f of [...e.target.files].sort((a, b) => a.name.includes('-audio-') - b.name.includes('-audio-'))) {
       try {
         const p = parse(await f.text());
-        if (!p || !APPS[p.app] || !/^[a-z0-9]+$/.test(p.v) || !Array.isArray(p.parts) || (p.files && !isFiles(p.files))) throw new Error('這不是題目檔');
-        const old = metas[p.app];
-        if (old && old.v === p.v) { say(`${APPS[p.app].name} 已經是這個版本。`); continue; }
-        for (const [i, d] of p.parts.entries()) { say(`正在上傳 ${APPS[p.app].name}：${i + 1} / ${p.parts.length}`); await F.setDoc(F.doc(db, 'engContent', `${p.app}_${p.v}_${i}`), { d }); }
-        const ids = {}, had = Object.values((old && old.f) || {});
-        for (const [name, x] of Object.entries(p.files || {})) {
-          ids[name] = x.id;
+        if (!p || !APPS[p.app] || !/^[a-z0-9]+$/.test(p.v) || !(p.set ? /^\d+-\d+$/.test(p.set) && p.files : Array.isArray(p.parts)) || (p.files && !isFiles(p.files))) throw new Error('這不是題目檔');
+        const old = metas[p.app], name = APPS[p.app].name + (p.set ? ` ${p.set} 的音檔` : '');
+        if (p.set && !old) throw new Error(`請先上傳 ${APPS[p.app].name} 的題目檔`);
+        const ids = Object.fromEntries(Object.entries(p.files || {}).map(([n, x]) => [n, x.id])), had = Object.values(allFiles(old));
+        let next;
+        if (p.set) next = { ...old, a: { ...old.a, [p.set]: ids } };
+        else {
+          next = { v: p.v, n: p.parts.length, f: ids, a: { ...(old && old.a) } };
+          // 以前和題目放在一起的音檔，改成依試題分開後要留著
+          if (p.sets) for (const [n, id] of Object.entries((old && old.f) || {})) { const t = (/^(\d+-\d+)-/.exec(n) || [])[1]; if (t && !(old.a && old.a[t])) (next.a[t] = next.a[t] || {})[n] = id; }
+        }
+        if (old && same(old, next)) { say(`${name} 已經是這個版本。`); continue; }
+        if (!p.set && !(old && old.v === p.v)) for (const [i, d] of p.parts.entries()) { say(`正在上傳 ${name}：${i + 1} / ${p.parts.length}`); await F.setDoc(F.doc(db, 'engContent', `${p.app}_${p.v}_${i}`), { d }); }
+        const files = Object.values(p.files || {});
+        for (const [i, x] of files.entries()) {
           if (had.includes(x.id)) continue; // 內容沒變的音檔不用重傳
-          say(`正在上傳 ${APPS[p.app].name} 的音檔：${Object.keys(ids).length} / ${Object.keys(p.files).length}`);
+          say(`正在上傳 ${name}${p.set ? '' : ' 的音檔'}：${i + 1} / ${files.length}`);
           await F.setDoc(F.doc(db, 'engContent', `${p.app}_f_${x.id}`), { d: x.d });
         }
-        metas[p.app] = { v: p.v, n: p.parts.length, f: ids };
-        await F.setDoc(F.doc(db, 'engContent', p.app), metas[p.app]); // 全部上傳完才換版本
-        const gone = [...Array.from({ length: old ? old.n : 0 }, (_, i) => `${p.app}_${old.v}_${i}`), ...had.filter(id => !Object.values(ids).includes(id)).map(id => `${p.app}_f_${id}`)];
+        await F.setDoc(F.doc(db, 'engContent', p.app), next); // 全部上傳完才換版本
+        metas[p.app] = next;
+        const keep = Object.values(allFiles(next)), gone = had.filter(id => !keep.includes(id)).map(id => `${p.app}_f_${id}`);
+        if (old && old.v !== next.v) for (let i = 0; i < old.n; i++) gone.push(`${p.app}_${old.v}_${i}`);
         await Promise.all(gone.map(id => F.deleteDoc(F.doc(db, 'engContent', id)))).catch(() => {});
-        msg = `${APPS[p.app].name} 的題目已更新。`;
+        msg = `${name}${p.set ? '' : ' 的題目'}已更新。`;
       } catch (x) { say(`${f.name} 沒有上傳成功：${x.code || x.message}`); return; }
     }
     if (msg) home();

@@ -29,6 +29,15 @@ try{
   const t=await dev('teacher@example.com','Teacher');await has(t,'老師設定');
   await t.$eval('#emails',e=>e.value='');await t.type('#emails','Amy@example.com\nbob@example.com\nzoe@example.com\nben@example.com');await t.click('#saveem');await has(t,'共 4 位');
   await (await t.$('#pack')).uploadFile('../packs/pet.engpack','../packs/fce.engpack','../packs/daily.engpack','../packs/journey.engpack');await has(t,'題目已更新');ok('packs uploaded');
+  // 以前音檔放在題目檔裡（f），改成分開上傳後舊的要留著，只換有改的
+  const mk=(n,o)=>(fs.writeFileSync('../packs/tmp-'+n+'.engpack',JSON.stringify({app:'journey',...o})),'../packs/tmp-'+n+'.engpack'),A=x=>({id:x,d:Buffer.from(x).toString('base64')});
+  const jm=()=>t.evaluate(async()=>{const m=(await X.F.getDoc(X.F.doc(X.db,'engContent','journey'))).data(),q=await X.F.getDocs(X.F.collection(X.db,'engContent'));return{m,ids:q.docs.map(d=>d.id).filter(i=>i.startsWith('journey_')).sort()}});
+  const up=async(txt,...f)=>{await(await t.waitForSelector('#pack')).uploadFile(...f);await has(t,txt);await wait(400)},jp=JSON.parse(fs.readFileSync('../packs/journey.engpack'));
+  await up('進度 的題目已更新',mk('1',{v:'old1',parts:jp.parts,files:{'1-1-a':A('aa'),'1-1-b':A('bb')}}));
+  await up('1-2 的音檔已更新',mk('2',{v:'new1',parts:jp.parts,files:{},sets:true}),mk('3-audio-1-2',{set:'1-2',v:'s2',files:{'1-2-a':A('cc')}}));
+  let J=await jm();assert.deepEqual(J.m,{v:'new1',n:1,f:{},a:{'1-1':{'1-1-a':'aa','1-1-b':'bb'},'1-2':{'1-2-a':'cc'}}});assert.deepEqual(J.ids,['journey_f_aa','journey_f_bb','journey_f_cc','journey_new1_0']);
+  await up('1-1 的音檔已更新',mk('4',{set:'1-1',v:'s1',files:{'1-1-a':A('aa'),'1-1-b':A('dd')}}));J=await jm();assert.deepEqual(J.ids,['journey_f_aa','journey_f_cc','journey_f_dd','journey_new1_0']);
+  await up('進度 的題目已更新','../packs/journey.engpack');J=await jm();assert.deepEqual(Object.keys(J.m.a),['1-1','1-2']);assert.equal(J.ids.length,4);ok('audio sets');
   // device 1
   const s0=await dev('amy@example.com','Amy');await has(s0,'PET 閱讀小冒險');assert(!(await s0.evaluate(()=>document.body.innerText)).includes('老師設定'));
   await s0.screenshot({path:'menu.png'});
