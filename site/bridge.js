@@ -34,5 +34,14 @@
       render();
       return true;
     };
+  } else if (H.app === 'daily') {
+    // 這一頁的程式包在區塊裡，由 build-packs 留下 DAILY_SET 這個入口
+    H.apply = d => window.DAILY_SET(d);
+  } else if (H.app === 'journey') {
+    H.apply = d => { window.PROGRESS_SET({ mine: d }); return true; };
+    window.PROGRESS_OPEN = a => H.open(a);
+    const read = () => Promise.all([H.peek('fce'), H.peek('daily')]).then(([fce, daily]) => window.PROGRESS_SET({ fce, daily }));
+    read();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) read(); });
   }
 })();

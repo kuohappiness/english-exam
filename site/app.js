@@ -7,13 +7,15 @@ const fb = initializeApp(window.FIREBASE_CONFIG), auth = A.getAuth(fb), db = F.g
 if (window.ENG_TEST) window.ENG_TEST({ A, F, auth, db });
 
 const APPS = {
-  pet: { name: 'PET 閱讀小冒險', sub: 'B1 Preliminary：閱讀、聽力、寫作' },
-  fce: { name: 'FCE 練習站', sub: 'B2 First：閱讀與 Use of English' },
+  pet: { name: 'PET 閱讀小冒險', short: 'PET', sub: 'B1 Preliminary：閱讀、聽力、寫作' },
+  fce: { name: 'FCE 練習站', short: 'FCE', sub: 'B2 First：閱讀與 Use of English', group: 'fce' },
+  daily: { name: '每日 20 分鐘英文', short: '每日英文', sub: '短文、朗讀、單字、寫作和口說', group: 'fce' },
+  journey: { name: '貓街尋貓進度', short: '進度', sub: '看看完成了多少，找回幾隻貓', group: 'fce' },
 };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const main = $('#main'), bar = $('#bar'), stage = $('#stage');
-let me = null, admin = false, metas = {}, run = null, msg = '';
+let me = null, admin = false, metas = {}, run = null, msg = '', group = '';
 
 /* ---------- 本機 ---------- */
 const lget = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
@@ -47,6 +49,20 @@ async function loadPack(app) {
   const html = await unzip(parts.map(p => p.data().d).join(''));
   await idb('readwrite', s => s.put({ v: m.v, html }, app));
   return html;
+}
+
+// 題目檔附的音檔：要用到才下載，存在這台裝置，離線也能聽
+async function loadFile(app, name) {
+  const id = ((metas[app] && metas[app].f) || {})[name];
+  if (!id) throw new Error('沒有這個檔案');
+  let d = await idb('readonly', s => s.get('f:' + id));
+  if (!d) {
+    const s = await F.getDoc(F.doc(db, 'engContent', `${app}_f_${id}`));
+    if (!s.exists()) throw new Error('沒有這個檔案');
+    d = s.data().d;
+    await idb('readwrite', s => s.put(d, 'f:' + id));
+  }
+  return new Blob([unb64(d)]);
 }
 
 /* ---------- 紀錄同步 ---------- */
@@ -95,6 +111,15 @@ async function sync(r) {
   if (r.again) sync(r);
 }
 
+// 只讀另一份練習的紀錄（進度頁用）；自己的紀錄要算進這台還沒上傳的部分
+async function peek(app, uid, readonly) {
+  const local = readonly ? null : lget(curKey(app, uid));
+  try {
+    const s = await F.getDoc(recRef(uid, app)), cloud = s.exists() ? parse(s.data().data) : null;
+    return local && cloud ? merge3(lget(baseKey(app, uid)) || {}, local, cloud) : local || cloud;
+  } catch { return local; }
+}
+
 /* ---------- 打開練習 ---------- */
 async function open(app, student) {
   const uid = student ? student.uid : me.uid, readonly = !!student;
@@ -131,6 +156,9 @@ async function open(app, student) {
       setItem(_, s) { const o = JSON.parse(s); if (app !== 'pet') save(o); else if (o.current && o.profiles[o.current]) save(o.profiles[o.current]); },
     },
     exit: home,
+    file: name => loadFile(app, name),
+    open: a => { if (run === r && metas[a]) { leave(); open(a, student); } },
+    peek: a => peek(a, uid, readonly),
     photoPut(id, blob) { if (!readonly) savePhoto(photo(id), blob).catch(() => setSync('err', '照片沒有存到雲端，只在這台')); },
     async photoGet(id) { try { const s = await F.getDoc(photo(id)); return s.exists() ? new Blob([s.data().jpg.toUint8Array()], { type: 'image/jpeg' }) : null; } catch { return null; } },
     photoDel(ids) { if (!readonly) ids.forEach(id => F.deleteDoc(photo(id)).catch(() => {})); },
@@ -181,19 +209,34 @@ async function mark(prompt, { images = [], signal, onText } = {}, readonly) {
 }
 
 /* ---------- 選單 ---------- */
-function home() {
+function leave() {
   const r = run; run = null;
   if (r && !r.readonly) { clearTimeout(r.timer); sync(r); }
+}
+const card = (k, name, sub, on) => `<button class="app ${k}" ${on}><b>${name}</b><span>${sub}</span></button>`;
+const appCard = k => card(k, APPS[k].name, metas[k] ? APPS[k].sub : '還沒有放上題目', `data-open="${k}" ${metas[k] ? '' : 'disabled'}`);
+function home() {
+  leave();
   stage.replaceChildren(); stage.hidden = true; bar.hidden = true; main.hidden = false; document.body.classList.remove('running');
   if (!me) return;
   const note = msg; msg = '';
+  if (group) {
+    main.innerHTML = `<header><h1>FCE</h1><button class="quiet" id="up">← 選 PET 或 FCE</button></header>
+      ${note ? `<p class="card note" role="status">${esc(note)}</p>` : ''}
+      <div class="apps">${Object.keys(APPS).filter(k => APPS[k].group === group).map(appCard).join('')}</div>`;
+    $('#up').onclick = () => { group = ''; home(); };
+    main.querySelectorAll('[data-open]').forEach(b => b.onclick = () => open(b.dataset.open));
+    return;
+  }
   main.innerHTML = `<header><div><h1>英檢練習</h1><p>${esc(me.displayName || me.email)}</p></div><button class="quiet" id="out">登出</button></header>
     ${note ? `<p class="card note" role="status">${esc(note)}</p>` : ''}
-    <div class="apps">${Object.entries(APPS).map(([k, a]) => `<button class="app ${k}" data-open="${k}" ${metas[k] ? '' : 'disabled'}><b>${a.name}</b><span>${metas[k] ? a.sub : '還沒有放上題目'}</span></button>`).join('')}</div>
+    <h2>今天要練哪一個？</h2>
+    <div class="apps">${appCard('pet')}${card('fce', 'FCE', 'B2 First：練習、每日英文、進度', 'data-group="fce"')}</div>
     <details class="card"><summary>匯入舊網站的紀錄</summary><p>在舊的 PET 網站按「匯出紀錄」，複製後貼在這裡。現在的紀錄會保留，兩邊會合併。</p><textarea id="code" rows="4" aria-label="匯出的紀錄" autocomplete="off" spellcheck="false"></textarea><button id="imp">匯入</button><p id="impmsg" role="status"></p></details>
     <div id="admin"></div>`;
   $('#out').onclick = async () => { await A.signOut(auth); };
   main.querySelectorAll('[data-open]').forEach(b => b.onclick = () => open(b.dataset.open));
+  main.querySelector('[data-group]').onclick = e => { group = e.currentTarget.dataset.group; home(); scrollTo(0, 0); };
   $('#imp').onclick = importOld;
   if (admin) drawAdmin();
 }
@@ -220,6 +263,7 @@ async function importOld() {
 }
 
 /* ---------- 老師 ---------- */
+const isFiles = f => Object.values(f).every(x => x && /^[a-z0-9]+$/.test(x.id) && typeof x.d === 'string');
 async function drawAdmin() {
   const box = $('#admin');
   const [acc, recs] = await Promise.all([F.getDoc(F.doc(db, 'engConfig', 'access')), F.getDocs(F.collection(db, 'engRecords'))]).catch(() => []);
@@ -227,7 +271,7 @@ async function drawAdmin() {
   const emails = acc.exists() ? acc.data().emails : [], studs = recs.docs.map(d => ({ uid: d.id, ...d.data() })).filter(s => s.uid !== me.uid);
   box.innerHTML = `<section class="card"><h2>老師設定</h2>
     <h3>可以使用的學生</h3><p>一行一個 Google 帳號。不在名單上的人登入後看不到題目。</p><textarea id="emails" rows="4" aria-label="學生的 Google 帳號" autocapitalize="none" spellcheck="false">${esc(emails.join('\n'))}</textarea><button id="saveem">儲存名單</button><p id="emmsg" role="status"></p>
-    <h3>學生紀錄</h3>${studs.length ? studs.map((s, i) => `<div class="row"><span>${esc(s.name)}<small>${esc(s.email)}</small></span>${Object.keys(APPS).map(a => `<button class="quiet" data-see="${i}" data-app="${a}" ${metas[a] ? '' : 'disabled'}>看 ${a.toUpperCase()}</button>`).join('')}</div>`).join('') : '<p>學生登入過後，會出現在這裡。</p>'}
+    <h3>學生紀錄</h3>${studs.length ? studs.map((s, i) => `<div class="row"><span>${esc(s.name)}<small>${esc(s.email)}</small></span>${Object.keys(APPS).map(a => `<button class="quiet" data-see="${i}" data-app="${a}" ${metas[a] ? '' : 'disabled'}>${APPS[a].short}</button>`).join('')}</div>`).join('') : '<p>學生登入過後，會出現在這裡。</p>'}
     <h3>更新題目</h3><p>選擇 Claude 給你的題目檔（.engpack）。</p><input type="file" id="pack" multiple aria-label="題目檔"><p id="packmsg" role="status"></p></section>`;
   $('#saveem').onclick = async () => {
     const list = [...new Set($('#emails').value.toLowerCase().split(/[\s,，;；]+/).filter(Boolean))], bad = list.filter(e => !/^[^@]+@[^@]+\.[^@]+$/.test(e));
@@ -240,13 +284,21 @@ async function drawAdmin() {
     for (const f of e.target.files) {
       try {
         const p = parse(await f.text());
-        if (!p || !APPS[p.app] || !/^[a-z0-9]+$/.test(p.v) || !Array.isArray(p.parts)) throw new Error('這不是題目檔');
+        if (!p || !APPS[p.app] || !/^[a-z0-9]+$/.test(p.v) || !Array.isArray(p.parts) || (p.files && !isFiles(p.files))) throw new Error('這不是題目檔');
         const old = metas[p.app];
         if (old && old.v === p.v) { say(`${APPS[p.app].name} 已經是這個版本。`); continue; }
         for (const [i, d] of p.parts.entries()) { say(`正在上傳 ${APPS[p.app].name}：${i + 1} / ${p.parts.length}`); await F.setDoc(F.doc(db, 'engContent', `${p.app}_${p.v}_${i}`), { d }); }
-        metas[p.app] = { v: p.v, n: p.parts.length };
+        const ids = {}, had = Object.values((old && old.f) || {});
+        for (const [name, x] of Object.entries(p.files || {})) {
+          ids[name] = x.id;
+          if (had.includes(x.id)) continue; // 內容沒變的音檔不用重傳
+          say(`正在上傳 ${APPS[p.app].name} 的音檔：${Object.keys(ids).length} / ${Object.keys(p.files).length}`);
+          await F.setDoc(F.doc(db, 'engContent', `${p.app}_f_${x.id}`), { d: x.d });
+        }
+        metas[p.app] = { v: p.v, n: p.parts.length, f: ids };
         await F.setDoc(F.doc(db, 'engContent', p.app), metas[p.app]); // 全部上傳完才換版本
-        if (old) await Promise.all(Array.from({ length: old.n }, (_, i) => F.deleteDoc(F.doc(db, 'engContent', `${p.app}_${old.v}_${i}`)))).catch(() => {});
+        const gone = [...Array.from({ length: old ? old.n : 0 }, (_, i) => `${p.app}_${old.v}_${i}`), ...had.filter(id => !Object.values(ids).includes(id)).map(id => `${p.app}_f_${id}`)];
+        await Promise.all(gone.map(id => F.deleteDoc(F.doc(db, 'engContent', id)))).catch(() => {});
         msg = `${APPS[p.app].name} 的題目已更新。`;
       } catch (x) { say(`${f.name} 沒有上傳成功：${x.code || x.message}`); return; }
     }
@@ -289,7 +341,7 @@ async function enter(u) {
 A.onAuthStateChanged(auth, u => {
   const ok = u && u.providerData.some(p => p.providerId === 'google.com');
   if (run) { run.readonly = true; clearTimeout(run.timer); run = null; stage.replaceChildren(); stage.hidden = true; bar.hidden = true; document.body.classList.remove('running'); }
-  me = ok ? u : null; admin = false; metas = {}; msg = '';
+  me = ok ? u : null; group = ''; admin = false; metas = {}; msg = '';
   main.hidden = false;
   if (ok) enter(u); else gate();
 });

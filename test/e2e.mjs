@@ -28,7 +28,7 @@ try{
   const no=await dev('nobody@example.com','No');await has(no,'還不能使用');ok('not on list blocked');
   const t=await dev('teacher@example.com','Teacher');await has(t,'老師設定');
   await t.$eval('#emails',e=>e.value='');await t.type('#emails','Amy@example.com\nbob@example.com\nzoe@example.com\nben@example.com');await t.click('#saveem');await has(t,'共 4 位');
-  await (await t.$('#pack')).uploadFile('../packs/pet.engpack','../packs/fce.engpack');await has(t,'題目已更新');ok('packs uploaded');
+  await (await t.$('#pack')).uploadFile('../packs/pet.engpack','../packs/fce.engpack','../packs/daily.engpack','../packs/journey.engpack');await has(t,'題目已更新');ok('packs uploaded');
   // device 1
   const s0=await dev('amy@example.com','Amy');await has(s0,'PET 閱讀小冒險');assert(!(await s0.evaluate(()=>document.body.innerText)).includes('老師設定'));
   await s0.screenshot({path:'menu.png'});
@@ -60,8 +60,20 @@ try{
   const tv=await fr(t,'[data-act=skill]');assert((await tv.evaluate(()=>document.body.innerText)).includes('嗨，Amy'));await tv.evaluate(()=>{user.results={};saveStore()});await wait(2500);
   assert(await g.evaluate(()=>Object.keys(user.results).length)>=4);await t.click('#back');await has(t,'老師設定');await t.screenshot({path:'teacher.png',fullPage:true});ok('teacher read-only view');
   // fce
-  await s1.click('#back');await s1.waitForSelector('[data-open=fce]',{visible:true});await s1.click('[data-open=fce]');g=await fr(s1,'[data-do=open]');await g.evaluate(()=>{DO.open('p1');A('p1')[0]=1;save()});await wait(2500);await synced(s1);await s1.screenshot({path:'fce.png'});
-  await s0.click('#back');await s0.waitForSelector('[data-open=fce]',{visible:true});await s0.click('[data-open=fce]');f=await fr(s0,'[data-do]');assert.equal(await f.evaluate(()=>S.a['1-1'].p1[0]),1);ok('fce sync');await s0.click('#back');
+  await s1.click('#back');await s1.click('[data-group=fce]');await s1.screenshot({path:'group.png'});await s1.waitForSelector('[data-open=fce]',{visible:true});await s1.click('[data-open=fce]');g=await fr(s1,'[data-do=open]');await g.evaluate(()=>{DO.open('p1');A('p1')[0]=1;save()});await wait(2500);await synced(s1);await s1.screenshot({path:'fce.png'});
+  await s0.click('#back');await s0.click('[data-group=fce]');await s0.waitForSelector('[data-open=fce]',{visible:true});await s0.click('[data-open=fce]');f=await fr(s0,'[data-do]');assert.equal(await f.evaluate(()=>S.a['1-1'].p1[0]),1);ok('fce sync');await f.evaluate(()=>{S.log.push({t:'1-1',p:'p1',s:6,m:8,x:false,at:Date.now()});save()});await wait(2500);await synced(s0);
+  // daily: audio from the pack, finish day 1 on one device, see it on the other
+  await s0.click('#back');await s0.click('[data-open=daily]');f=await fr(s0,'#go');await s0.screenshot({path:'daily.png'});await f.click('#go');await f.waitForSelector('#pp');
+  await f.waitForFunction(async()=>{const b=await parent.ENG_HOST.file('w1-a');return b.size>5e5},{timeout:15000});await f.click('#pp');await f.waitForFunction(()=>document.querySelectorAll('.s.on').length===1);await f.click('#pp');ok('daily audio');
+  for(let i=0;i<6&&await f.$('#nx');i++){await f.click('#nx');await wait(150)}await f.waitForSelector('#wall');await f.click('#wall');await wait(2500);await synced(s0);
+  await s1.click('#back');await s1.click('[data-open=daily]');g=await fr(s1,'#go');assert.equal(await g.evaluate(()=>Object.keys(JSON.parse(parent.ENG_HOST.store.getItem()).days.w1d1.done).length>=3),true);ok('daily sync');
+  // remote change reaches an open daily page; progress page reads both records, saves its own
+  await s0.click('#back');await s0.click('[data-open=journey]');f=await fr(s0,'[data-k]');const log=()=>f.evaluate(()=>document.querySelector('.log')?.innerText||'');
+  await f.waitForFunction(()=>/FCE/.test(document.querySelector('.log')?.innerText)&&/每日/.test(document.querySelector('.log')?.innerText),{timeout:15000});
+  await s0.screenshot({path:'journey.png'});await f.click('[data-k=gram]');await wait(2500);await synced(s0);assert.match(await log(),/文法/);
+  await s1.click('#back');await s1.click('[data-open=journey]');g=await fr(s1,'[data-k]');await g.waitForFunction(()=>/文法/.test(document.querySelector('.log')?.innerText)&&/每日/.test(document.querySelector('.log')?.innerText),{timeout:15000});ok('progress page reads fce+daily, syncs own log');
+  await f.click('[data-o]');await s0.waitForFunction(()=>document.querySelector('#stage iframe')?.title==='每日 20 分鐘英文',{timeout:15000});f=await fr(s0,'#go,#nx');ok('progress opens practice');
+  await s0.click('#back');await s0.click('#up');
   // import
   const old={name:'舊名字',ava:'🦊',results:{p1:{score:4,total:5,ans:[0,1,2,0,1],at:1700000000000},p2:{score:1,total:5,ans:{},at:1}},nb:{q:{'3-1|p1|0':{n:1,m:false,at:1}},w:{}}};
   const code='PET1:'+zlib.gzipSync(JSON.stringify(old)).toString('base64');

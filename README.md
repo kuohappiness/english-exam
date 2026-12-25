@@ -1,6 +1,6 @@
 # 英檢練習
 
-PET 和 FCE 練習網站的外殼：Google 登入、跨裝置同步、老師名單、寫作 AI 批改。
+PET、FCE、每日英文和進度頁的外殼：Google 登入、跨裝置同步、老師名單、寫作 AI 批改。
 **這裡不放任何試題。** 試題是劍橋的，做成 `.engpack` 由老師上傳到 Firestore，只有名單上的帳號讀得到。
 
 | 位置 | 用途 |
@@ -14,10 +14,10 @@ PET 和 FCE 練習網站的外殼：Google 登入、跨裝置同步、老師名�
 | `test/` | 用 Firebase 模擬器測試 |
 
 ## 更新題目
-`node tools/build-packs.mjs <輸出資料夾> pet=<pet-reading-site.html> fce=<fce-site.html>`，再到網站的「老師設定」上傳。題目檔不要放進這個專案。
+`node tools/build-packs.mjs <輸出資料夾> pet=<pet-reading-site.html> fce=<fce-site.html> daily=<每日英文的 index.html> journey=<progress-site.html>`，再到網站的「老師設定」上傳。題目檔不要放進這個專案。
 
 ## 新增一種練習
-在 `site/app.js` 的 `APPS`、`site/bridge.js`、`tools/build-packs.mjs` 的 `NEED` 和 `TEXT` 各加一項。規則已經先保留 `daily`。
+在 `site/app.js` 的 `APPS`、`site/bridge.js`、`tools/build-packs.mjs` 的 `NEED` 和 `TEXT` 各加一項。也要在 `firestore-english.rules` 的名稱清單加一項。登入後先選 PET 或 FCE，`group: 'fce'` 的練習都在 FCE 裡。進度頁（`journey`）唯讀 FCE 和每日英文的紀錄。
 
 ## 測試
 `cd test && npm i && npm test`（需要 Java 11 以上和 Chrome；要先在 `functions/` 執行 `npm i`，並把題目檔放在 `packs/`）。
