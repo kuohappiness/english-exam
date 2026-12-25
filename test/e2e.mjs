@@ -6,6 +6,10 @@ assert.deepEqual(merge3({a:1,b:2},{a:1},{a:5,b:2}),{a:5});
 assert.deepEqual(merge3({},{r:{p1:{score:1,at:1}}},{r:{p1:{score:4,at:2},p2:{score:2,at:1}}}),{r:{p1:{score:4,at:2},p2:{score:2,at:1}}});
 assert.deepEqual(merge3({l:['x','y']},{l:['x']},{l:['x','y','z']}),{l:['x','z']});
 assert.deepEqual(merge3({t:[]},{t:[{id:1,at:5}]},{t:[{id:2,at:3}]}).t.map(x=>x.id),[2,1]);
+{const w=(saved,play,x)=>({saved,cases:{w2:{play,...x}}}),m=(a,b)=>merge3(w(1,{p:0}),a,b).cases.w2;
+assert.deepEqual(m(w(5,{p:1,q:1}),w(9,{p:2,r:1},{code:1})),{play:{p:2,r:1},code:1});
+assert.deepEqual(m(w(9,{p:1,q:1},{solved:3}),w(5,{p:2,r:1},{code:1})),{play:{p:1,q:1},solved:3,code:1});
+assert.deepEqual(m(w(9,[1,2]),w(5,[2,3])).play,[1,2]);assert.deepEqual(m(w(9,{p:0}),w(5,{p:7})).play,{p:7})}
 const T={'.html':'text/html','.js':'text/javascript'};
 const srv=http.createServer((q,s)=>{const u=q.url.split('?')[0];
   if(u==='/mark'){let b='';q.on('data',c=>b+=c).on('end',()=>{global.markReq=JSON.parse(b);global.markAuth=q.headers.authorization;const r={readable:true,transcript:'Hi Bailey,\n\nI goed to school.',points:[1,2,3,4].map(()=>({done:true,zh:'好'})),scores:{content:4,comm:4,org:3,lang:3},why:{content:'a',comm:'b',org:'c',lang:'d'},praise:['good'],fixes:[{orig:'I goed',fix:'I went',why:'過去式',type:'時態'}],next:'加油'};s.write(JSON.stringify({t:'{"transcript"'})+'\n');setTimeout(()=>s.end(JSON.stringify({result:r})+'\n'),200)});return}

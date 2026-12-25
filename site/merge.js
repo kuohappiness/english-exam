@@ -12,17 +12,21 @@ export const same = (x, y) => {
 const stamp = o => [o.at, o.start, o.end].find(v => typeof v === 'number');
 const idOf = v => isObj(v) ? (v.id != null ? 'id:' + v.id : v.t != null && v.orig != null ? 'fx:' + v.t + '|' + v.orig : JSON.stringify(v)) : JSON.stringify(v);
 
-export function merge3(base, a, b) {
+// 每日英文解到一半的謎題（play）也是一個整體，取整份紀錄比較晚存的那一邊
+const later = (a, b) => typeof b.saved === 'number' && !(a.saved >= b.saved);
+export function merge3(base, a, b, cloudNewer) {
   if (same(a, b)) return a;
   if (same(a, base)) return b;
   if (same(b, base)) return a;
   if (Array.isArray(a) && Array.isArray(b)) return mergeList(Array.isArray(base) ? base : [], a, b);
+  if (cloudNewer === undefined && isObj(a) && isObj(b)) cloudNewer = later(a, b);
   if (isObj(a) && isObj(b)) {
     const x = stamp(a), y = stamp(b);
     if (x !== undefined && y !== undefined && x !== y) return x > y ? a : b;
     const o = isObj(base) ? base : {}, out = {};
     for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-      const v = merge3(o[k], a[k], b[k]);
+      const both = k === 'play' && a[k] !== undefined && b[k] !== undefined && !same(a[k], o[k]) && !same(b[k], o[k]);
+      const v = both ? (cloudNewer ? b : a)[k] : merge3(o[k], a[k], b[k], cloudNewer);
       if (v !== undefined) out[k] = v;
     }
     return out;
