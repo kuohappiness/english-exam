@@ -15,7 +15,7 @@ const srv=http.createServer((q,s)=>{const u=q.url.split('?')[0];
   if(u==='/mark'){let b='';q.on('data',c=>b+=c).on('end',()=>{global.markReq=JSON.parse(b);global.markAuth=q.headers.authorization;const r={readable:true,transcript:'Hi Bailey,\n\nI goed to school.',points:[1,2,3,4].map(()=>({done:true,zh:'好'})),scores:{content:4,comm:4,org:3,lang:3},why:{content:'a',comm:'b',org:'c',lang:'d'},praise:['good'],fixes:[{orig:'I goed',fix:'I went',why:'過去式',type:'時態'}],next:'加油'};s.write(JSON.stringify({t:'{"transcript"'})+'\n');setTimeout(()=>s.end(JSON.stringify({result:r})+'\n'),200)});return}
   let f=u.startsWith('/sdk/')?'.'+u:'../site'+(u==='/'?'/index.html':u);if(!fs.existsSync(f)){s.statusCode=404;return s.end()}
   s.setHeader('content-type',T[path.extname(f)]||'text/plain');s.end(fs.readFileSync(f))}).listen(5599);
-const br=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--no-proxy-server'],headless:true});
+const br=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--no-proxy-server','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream'],headless:true});
 const errs=[];
 async function dev(email,name){const c=await br.createBrowserContext(),p=await c.newPage();await p.setViewport({width:1080,height:810,hasTouch:true});
   p.on('pageerror',e=>errs.push(email+': '+e.message));p.on('console',m=>{if(m.type()==='error'&&!/Failed to load resource|ERR_|permission/i.test(m.text()))errs.push(email+' console: '+m.text())});
@@ -78,6 +78,7 @@ try{
   // daily: audio from the pack, finish day 1 on one device, see it on the other
   await s0.click('#back');await s0.click('[data-open=daily]');f=await fr(s0,'#go');await s0.screenshot({path:'daily.png'});await f.click('#go');await f.waitForSelector('#pp');
   await f.waitForFunction(async()=>{const b=await parent.ENG_HOST.file('w1-a');return b.size>5e5},{timeout:15000});await f.click('#pp');await f.waitForFunction(()=>document.querySelectorAll('.s.on').length===1);await f.click('#pp');ok('daily audio');
+  assert(await f.evaluate(async()=>{const s=await navigator.mediaDevices.getUserMedia({audio:true}),r=new MediaRecorder(s),b=await new Promise(k=>{r.ondataavailable=e=>k(e.data);r.start();setTimeout(()=>r.stop(),600)});s.getTracks().forEach(t=>t.stop());return b.size})>0);ok('microphone in practice frame');
   for(let i=0;i<6&&await f.$('#nx');i++){await f.click('#nx');await wait(150)}await f.waitForSelector('#wall');await f.click('#wall');await wait(2500);await synced(s0);
   await s1.click('#back');await s1.click('[data-open=daily]');g=await fr(s1,'#go');assert.equal(await g.evaluate(()=>Object.keys(JSON.parse(parent.ENG_HOST.store.getItem()).days.w1d1.done).length>=3),true);ok('daily sync');
   // remote change reaches an open daily page; progress page reads both records, saves its own

@@ -171,7 +171,7 @@ async function open(app, student) {
   $('#back').onclick = home;
   if (!readonly) setSync('ok', same(lget(baseKey(app)), data) ? '已存到雲端' : '先存在這台');
   const f = document.createElement('iframe');
-  f.title = APPS[app].name; f.allow = 'camera; autoplay; clipboard-write'; f.srcdoc = html;
+  f.title = APPS[app].name; f.allow = 'camera; microphone; autoplay; clipboard-write'; f.srcdoc = html;
   stage.replaceChildren(f);
 }
 async function savePhoto(ref, blob) {
