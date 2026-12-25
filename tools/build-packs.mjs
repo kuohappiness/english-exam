@@ -29,7 +29,9 @@ for (const s of srcs) {
   for (const [a, b] of CODE[app] || []) h = h.replace(a, () => b);
   const dir = path.dirname(s.slice(i + 1)), files = {};
   h = h.replace(/<script src="([\w.-]+\.js)"><\/script>/g, (_, n) => '<script>\n' + fs.readFileSync(path.join(dir, n), 'utf8') + '</script>');
-  if (app === 'daily') for (const n of fs.readdirSync(path.join(dir, 'audio')).filter(n => n.endsWith('.mp3'))) {
+  // 原始檔旁邊有 audio 資料夾，就把裡面的 mp3 一起放進題目檔，練習頁用 parent.ENG_HOST.file(檔名) 讀
+  const audio = path.join(dir, 'audio');
+  if (fs.existsSync(audio)) for (const n of fs.readdirSync(audio).filter(n => n.endsWith('.mp3')).sort()) {
     const raw = fs.readFileSync(path.join(dir, 'audio', n)), d = raw.toString('base64');
     if (d.length > 1000000) throw new Error(`${n} 太大，資料庫一筆放不下，請先壓小`);
     files[n.slice(0, -4)] = { id: crypto.createHash('sha256').update(raw).digest('hex').slice(0, 12), d };
