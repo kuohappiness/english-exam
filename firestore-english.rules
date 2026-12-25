@@ -1,0 +1,31 @@
+    // 英檢練習（PET、FCE）。貼進共用專案的規則裡，放在「match /databases/{database}/documents {」的大括號內。
+    // 只能加這一段，不要整份覆蓋。signedIn() 和 me() 用原本就有的。
+    // 把 老師的帳號@gmail.com 換成老師自己的 Google 帳號（全部小寫）。
+    function engAdmin() { return signedIn() && request.auth.token.email_verified == true && request.auth.token.email.lower() == '老師的帳號@gmail.com'; }
+    function engUser() {
+      return engAdmin() || (signedIn() && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in get(/databases/$(database)/documents/engConfig/access).data.emails);
+    }
+    // 學生名單：只有老師能看、能改
+    match /engConfig/{id} { allow read, write: if engAdmin(); }
+    // 題目：名單上的人能看，只有老師能改
+    match /engContent/{id} { allow get: if engUser(); allow list, write: if engAdmin(); }
+    // 紀錄：學生只能讀寫自己的，老師能看全部但不能改
+    match /engRecords/{uid} {
+      allow read: if engAdmin() || (engUser() && me() == uid);
+      allow create, update: if engUser() && me() == uid
+        && request.resource.data.keys().hasOnly(['name','email','at']) && request.resource.data.email == request.auth.token.email
+        && request.resource.data.name is string && request.resource.data.name.size() <= 80;
+      match /apps/{app} {
+        allow read: if engAdmin() || (engUser() && me() == uid);
+        allow create, update: if engUser() && me() == uid && app in ['pet','fce','daily','journey']
+          && request.resource.data.keys().hasOnly(['data','at']) && request.resource.data.data is string && request.resource.data.data.size() <= 900000;
+      }
+      match /photos/{photo} {
+        allow get: if engAdmin() || (engUser() && me() == uid);
+        allow create, update: if engUser() && me() == uid
+          && request.resource.data.keys().hasOnly(['jpg','at']) && request.resource.data.jpg is bytes && request.resource.data.jpg.size() <= 950000;
+        allow delete: if engUser() && me() == uid;
+      }
+    }
+    // engUsage（AI 批改次數）只由雲端程式讀寫，所以這裡不開放

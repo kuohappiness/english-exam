@@ -1,0 +1,13 @@
+{
+  "name": "english-exam-test",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node setup.mjs && firebase emulators:exec --project tomato-garden-study --only auth,firestore 'node api.mjs & A=$!; node e2e.mjs; B=$?; wait $A || B=1; exit $B'"
+  },
+  "dependencies": {
+    "firebase": "10.12.2",
+    "firebase-tools": "^14.27.0",
+    "puppeteer-core": "^26.3.0"
+  },
+  "private": true
+}

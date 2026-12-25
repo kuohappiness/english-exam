@@ -1,0 +1,76 @@
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import zlib from 'node:zlib'; import puppeteer from 'puppeteer-core'; import assert from 'node:assert/strict';
+import { merge3 } from '../site/merge.js';
+// --- merge unit
+assert.deepEqual(merge3({a:1,b:2},{a:1},{a:1,b:2}),{a:1});
+assert.deepEqual(merge3({a:1,b:2},{a:1},{a:5,b:2}),{a:5});
+assert.deepEqual(merge3({},{r:{p1:{score:1,at:1}}},{r:{p1:{score:4,at:2},p2:{score:2,at:1}}}),{r:{p1:{score:4,at:2},p2:{score:2,at:1}}});
+assert.deepEqual(merge3({l:['x','y']},{l:['x']},{l:['x','y','z']}),{l:['x','z']});
+assert.deepEqual(merge3({t:[]},{t:[{id:1,at:5}]},{t:[{id:2,at:3}]}).t.map(x=>x.id),[2,1]);
+const T={'.html':'text/html','.js':'text/javascript'};
+const srv=http.createServer((q,s)=>{const u=q.url.split('?')[0];
+  if(u==='/mark'){let b='';q.on('data',c=>b+=c).on('end',()=>{global.markReq=JSON.parse(b);global.markAuth=q.headers.authorization;const r={readable:true,transcript:'Hi Bailey,\n\nI goed to school.',points:[1,2,3,4].map(()=>({done:true,zh:'好'})),scores:{content:4,comm:4,org:3,lang:3},why:{content:'a',comm:'b',org:'c',lang:'d'},praise:['good'],fixes:[{orig:'I goed',fix:'I went',why:'過去式',type:'時態'}],next:'加油'};s.write(JSON.stringify({t:'{"transcript"'})+'\n');setTimeout(()=>s.end(JSON.stringify({result:r})+'\n'),200)});return}
+  let f=u.startsWith('/sdk/')?'.'+u:'../site'+(u==='/'?'/index.html':u);if(!fs.existsSync(f)){s.statusCode=404;return s.end()}
+  s.setHeader('content-type',T[path.extname(f)]||'text/plain');s.end(fs.readFileSync(f))}).listen(5599);
+const br=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--no-proxy-server'],headless:true});
+const errs=[];
+async function dev(email,name){const c=await br.createBrowserContext(),p=await c.newPage();await p.setViewport({width:1080,height:810,hasTouch:true});
+  p.on('pageerror',e=>errs.push(email+': '+e.message));p.on('console',m=>{if(m.type()==='error'&&!/Failed to load resource|ERR_|permission/i.test(m.text()))errs.push(email+' console: '+m.text())});
+  await p.evaluateOnNewDocument(()=>{window.FIREBASE_SDK='/sdk/';window.ENG_TEST=o=>{o.A.connectAuthEmulator(o.auth,'http://127.0.0.1:9099',{disableWarnings:true});o.F.connectFirestoreEmulator(o.db,'127.0.0.1',8080);window.X=o};Object.defineProperty(window,'MARK_URL',{get:()=>'/mark',set(){}})});
+  await p.goto('http://127.0.0.1:5599/');await p.waitForSelector('#in');
+  if(email)await login(p,email,name);return p}
+const login=(p,email,name)=>p.evaluate((email,name)=>X.A.signInWithCredential(X.auth,X.A.GoogleAuthProvider.credential(JSON.stringify({sub:email,email,name,email_verified:true}))).then(()=>{}),email,name);
+const has=(p,t)=>p.waitForFunction(t=>document.body.innerText.includes(t),{timeout:15000},t);
+const fr=async(p,sel)=>{await p.waitForSelector('#stage iframe');const h=await p.$('#stage iframe'),f=await h.contentFrame();await f.waitForSelector(sel,{timeout:15000});return f};
+const synced=p=>p.waitForFunction(()=>document.querySelector('#sync')?.textContent==='已存到雲端',{timeout:15000});
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const ok=t=>console.log('ok',t);
+try{
+  const no=await dev('nobody@example.com','No');await has(no,'還不能使用');ok('not on list blocked');
+  const t=await dev('teacher@example.com','Teacher');await has(t,'老師設定');
+  await t.$eval('#emails',e=>e.value='');await t.type('#emails','Amy@example.com\nbob@example.com\nzoe@example.com\nben@example.com');await t.click('#saveem');await has(t,'共 4 位');
+  await (await t.$('#pack')).uploadFile('../packs/pet.engpack','../packs/fce.engpack');await has(t,'題目已更新');ok('packs uploaded');
+  // device 1
+  const s0=await dev('amy@example.com','Amy');await has(s0,'PET 閱讀小冒險');assert(!(await s0.evaluate(()=>document.body.innerText)).includes('老師設定'));
+  await s0.screenshot({path:'menu.png'});
+  await s0.click('[data-open=pet]');let f=await fr(s0,'#nm');await f.type('#nm','Amy');await f.click('button[type=submit]');await f.waitForSelector('[data-act=open]');
+  const p1=async(f,j)=>{await f.click('[data-act=open][data-p=p1]');for(let i=0;i<5;i++){await f.click(`[data-act=p1pick][data-j="${j}"]`);await f.click('[data-act=p1sub]');await f.click('[data-act=p1next]')}await f.click('[data-act=home]')};
+  await p1(f,0);await wait(2500);await synced(s0);ok('pet part 1 saved');await s0.screenshot({path:'pet.png'});
+  // device 2, same account
+  const s1=await dev('amy@example.com','Amy');await has(s1,'PET');await s1.click('[data-open=pet]');let g=await fr(s1,'[data-act=open]');
+  assert.equal(await g.evaluate(()=>user.name+Object.keys(user.results)),'Amyp1');ok('second device sees record');
+  // both change
+  await g.evaluate(()=>{user.results.p2={score:5,total:5,ans:{},at:Date.now()};saveStore()});await wait(2500);await synced(s1);
+  await f.evaluate(()=>{delete user.results.p1;user.results.p3={score:2,total:5,ans:{},at:Date.now()};saveStore()});await wait(3000);await synced(s0);
+  assert.equal(await f.evaluate(()=>Object.keys(user.results).sort().join()),'p2,p3');ok('merge into running page, deletion kept');
+  // busy page must not lose remote items
+  await f.evaluate(()=>go('p4'));await g.evaluate(()=>{user.results.p5={score:1,total:6,ans:{},at:Date.now()};saveStore()});await wait(3500);
+  await f.evaluate(()=>{user.results.p6={score:1,total:6,ans:{},at:Date.now()};saveStore()});await wait(3000);
+  await f.evaluate(()=>{user.sec='w';saveStore()});await wait(3000);await f.evaluate(()=>{go('home');saveStore()});await wait(3000);
+  assert.equal(await f.evaluate(()=>Object.keys(user.results).sort().join()),'p2,p3,p5,p6');ok('no loss while busy');
+  // writing + photo + AI
+  await f.evaluate(async()=>{const c=document.createElement('canvas');c.width=1800;c.height=1350;const x=c.getContext('2d');for(let i=0;i<60000;i++){x.fillStyle='hsl('+Math.random()*360+',80%,50%)';x.fillRect(Math.random()*1800,Math.random()*1350,9,9)}
+    const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.95));window.sz=b.size;await photoPut('pTEST',b);WR('3-1|e').draft.push('pTEST');saveStore();wGo('e',3)});
+  await f.click('[data-act=wsend]');await f.waitForFunction(()=>document.body.innerText.includes('I went'),{timeout:15000});
+  assert(global.markAuth.startsWith('Bearer ey'));assert.equal(global.markReq.images.length,1);assert(global.markReq.images[0].startsWith('/9j/'));ok('AI marking shown, photo '+await f.evaluate(()=>sz));
+  await wait(2500);await synced(s0);await s0.screenshot({path:'writing.png'});
+  await s1.click('#back');await has(s1,'匯入舊網站');await s1.click('[data-open=pet]');g=await fr(s1,'[data-act=skill]');
+  await g.evaluate(()=>wGo('e',4));await g.waitForFunction(()=>{const i=document.querySelector('img[data-ph]');return i&&i.naturalWidth>0},{timeout:15000});ok('photo on second device');
+  // teacher view
+  await t.reload();await has(t,'amy@example.com');await t.evaluate(()=>{const r=[...document.querySelectorAll('.row')].find(x=>x.innerText.includes('amy@'));r.querySelector('[data-app=pet]').click()});
+  const tv=await fr(t,'[data-act=skill]');assert((await tv.evaluate(()=>document.body.innerText)).includes('嗨，Amy'));await tv.evaluate(()=>{user.results={};saveStore()});await wait(2500);
+  assert(await g.evaluate(()=>Object.keys(user.results).length)>=4);await t.click('#back');await has(t,'老師設定');await t.screenshot({path:'teacher.png',fullPage:true});ok('teacher read-only view');
+  // fce
+  await s1.click('#back');await s1.waitForSelector('[data-open=fce]',{visible:true});await s1.click('[data-open=fce]');g=await fr(s1,'[data-do=open]');await g.evaluate(()=>{DO.open('p1');A('p1')[0]=1;save()});await wait(2500);await synced(s1);await s1.screenshot({path:'fce.png'});
+  await s0.click('#back');await s0.waitForSelector('[data-open=fce]',{visible:true});await s0.click('[data-open=fce]');f=await fr(s0,'[data-do]');assert.equal(await f.evaluate(()=>S.a['1-1'].p1[0]),1);ok('fce sync');await s0.click('#back');
+  // import
+  const old={name:'舊名字',ava:'🦊',results:{p1:{score:4,total:5,ans:[0,1,2,0,1],at:1700000000000},p2:{score:1,total:5,ans:{},at:1}},nb:{q:{'3-1|p1|0':{n:1,m:false,at:1}},w:{}}};
+  const code='PET1:'+zlib.gzipSync(JSON.stringify(old)).toString('base64');
+  await s0.waitForSelector('#code');await s0.evaluate(c=>{document.querySelector('details').open=true;document.querySelector('#code').value=c.slice(0,60)+'\n'+c.slice(60)},code);await s0.click('#imp');await has(s0,'匯入完成');
+  await s0.click('[data-open=pet]');f=await fr(s0,'[data-act=skill]');assert.deepEqual(await f.evaluate(()=>[user.name,user.results.p1.score,user.results.p2.score,!!user.nb.q['3-1|p1|0'],!!user.wr['3-1|e']]),['Amy',4,5,true,true]);ok('import merges');
+  // offline
+  await s0.setOfflineMode(true);await f.evaluate(()=>{user.results.p4={score:3,total:5,ans:{},at:Date.now()};saveStore()});await wait(15500);
+  assert.match(await s0.$eval('#sync',e=>e.textContent),/先存在這台/);await s0.setOfflineMode(false);await s0.evaluate(()=>dispatchEvent(new Event('online')));await synced(s0);ok('offline then resync');
+  // other account on the same iPad
+  await s0.click('#back');await s0.waitForSelector('#out',{visible:true});await s0.click('#out');await s0.waitForSelector('#in');await login(s0,'bob@example.com','Bob');await has(s0,'Bob');await s0.click('[data-open=pet]');await fr(s0,'#nm');ok('accounts separate');
+}catch(e){console.log('FAIL',e.stack.split('\n').slice(0,6).join('\n'));for(const [i,c] of br.browserContexts().entries())for(const p of await c.pages())await p.screenshot({path:`fail${i}.png`}).catch(()=>{});process.exitCode=1}
+console.log('page errors',errs);await br.close();srv.close();

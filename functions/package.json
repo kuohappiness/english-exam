@@ -1,0 +1,12 @@
+{
+  "name": "english-mark-writing",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "engines": { "node": "22" },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@google-cloud/functions-framework": "^4.0.0",
+    "firebase-admin": "^14.7.0"
+  }
+}

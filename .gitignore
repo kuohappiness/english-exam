@@ -1,0 +1,7 @@
+node_modules/
+packs/
+*.engpack
+test/sdk/
+test/*.png
+test/*.log
+test/firestore.rules

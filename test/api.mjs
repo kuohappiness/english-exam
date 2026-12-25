@@ -1,0 +1,34 @@
+import http from 'node:http'; import {spawn} from 'node:child_process'; import assert from 'node:assert/strict';
+const FS='http://127.0.0.1:8080/v1/projects/tomato-garden-study/databases/(default)/documents/', adminH={authorization:'Bearer owner','content-type':'application/json'};
+const sign=async e=>{const r=await(await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=x',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({postBody:'providerId=google.com&id_token='+encodeURIComponent(JSON.stringify({sub:'r'+e,email:e,name:e,email_verified:true})),requestUri:'http://localhost',returnSecureToken:true})})).json();return{uid:r.localId,tok:r.idToken}};
+const enc=v=>v===null?{nullValue:null}:Array.isArray(v)?{arrayValue:{values:v.map(enc)}}:typeof v==='number'?{integerValue:v}:typeof v==='boolean'?{booleanValue:v}:v&&v.bytes?{bytesValue:v.bytes}:{stringValue:v};
+const set=(path,o,tok)=>fetch(FS+path,{method:'PATCH',headers:tok?{authorization:'Bearer '+tok,'content-type':'application/json'}:adminH,body:JSON.stringify({fields:Object.fromEntries(Object.entries(o).map(([k,v])=>[k,enc(v)]))})}).then(r=>r.status);
+const get=(path,tok)=>fetch(FS+path,{headers:tok?{authorization:'Bearer '+tok}:{}}).then(r=>r.status);
+const del=(path,tok)=>fetch(FS+path,{method:'DELETE',headers:{authorization:'Bearer '+tok}}).then(r=>r.status);
+const T=await sign('teacher@example.com'),A=await sign('zoe@example.com'),B=await sign('ben@example.com'),X=await sign('stranger@example.com');
+// keep the names the browser test uses, both suites run at the same time
+const emails=['amy@example.com','bob@example.com','zoe@example.com','ben@example.com'];
+await set('engConfig/access',{emails});await set('engContent/zz',{v:'1',n:1});
+const is=async(n,p,want)=>assert.equal(await p,want,n);
+await is('admin list',set('engConfig/access',{emails},T.tok),200);await is('student list',set('engConfig/access',{emails:['x@y.z']},A.tok),403);await is('student read list',get('engConfig/access',A.tok),403);
+await is('content',get('engContent/zz',A.tok),200);await is('content stranger',get('engContent/zz',X.tok),403);await is('content anon',get('engContent/zz'),403);await is('content write',set('engContent/zz',{v:'2'},A.tok),403);await is('content enumerate',get('engContent',A.tok),403);
+const pet='engRecords/'+A.uid+'/apps/pet',ph='engRecords/'+A.uid+'/photos/p1';
+await is('own rec',set(pet,{data:'{}',at:1},A.tok),200);await is('own read',get(pet,A.tok),200);await is('other read',get(pet,B.tok),403);await is('other write',set(pet,{data:'x',at:1},B.tok),403);await is('teacher read',get(pet,T.tok),200);await is('teacher write',set(pet,{data:'x',at:1},T.tok),403);await is('extra key',set(pet,{data:'{}',at:1,z:1},A.tok),403);await is('unknown app',set('engRecords/'+A.uid+'/apps/zz',{data:'{}',at:1},A.tok),403);await is('stranger rec',set('engRecords/'+X.uid+'/apps/pet',{data:'{}',at:1},X.tok),403);await is('list students',get('engRecords',A.tok),403);await is('teacher students',get('engRecords',T.tok),200);
+await is('photo',set(ph,{jpg:{bytes:'/9j/'},at:1},A.tok),200);await is('photo other',get(ph,B.tok),403);await is('photo teacher',get(ph,T.tok),200);await is('photo del other',del(ph,B.tok),403);await is('photo del',del(ph,A.tok),200);
+await is('usage',set('engUsage/'+A.uid,{day:'x',n:0},A.tok),403);await is('fake email',set('engRecords/'+A.uid,{name:'a',email:'other@example.com',at:1},A.tok),403);
+await is('old civics untouched/denied',get('users/'+A.uid,B.tok),403);console.log('ok rules');
+// --- function with a fake Claude API
+let mode='ok',seen=null,calls=0;const RES={readable:true,transcript:'Hi',points:[],scores:{content:3,comm:3,org:3,lang:3},why:{content:'',comm:'',org:'',lang:''},praise:[],fixes:[],next:'n'};
+http.createServer((q,s)=>{let b='';q.on('data',c=>b+=c).on('end',()=>{calls++;seen={h:q.headers,b:JSON.parse(b),u:q.url};if(mode==='429'){s.writeHead(400,{'content-type':'application/json'});return s.end('{"type":"error","error":{"type":"invalid_request_error","message":"bad"}}')}
+ s.writeHead(200,{'content-type':'text/event-stream'});const ev=o=>s.write(`event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`),j=JSON.stringify(RES);
+ ev({type:'message_start',message:{id:'m',type:'message',role:'assistant',model:'claude-opus-5-6',content:[],stop_reason:null,stop_sequence:null,usage:{input_tokens:10,output_tokens:1}}});ev({type:'content_block_start',index:0,content_block:{type:'text',text:''}});
+ for(const t of [j.slice(0,30),j.slice(30)])ev({type:'content_block_delta',index:0,delta:{type:'text_delta',text:t}});ev({type:'content_block_stop',index:0});ev({type:'message_delta',delta:{stop_reason:mode==='refusal'?'refusal':'end_turn',stop_sequence:null},usage:{output_tokens:9}});ev({type:'message_stop'});s.end()})}).listen(5601);
+const fn=spawn('npx',['functions-framework','--target=markWriting','--port=5602'],{cwd:'../functions',detached:true,env:{...process.env,GCLOUD_PROJECT:'tomato-garden-study',FIRESTORE_EMULATOR_HOST:'127.0.0.1:8080',FIREBASE_AUTH_EMULATOR_HOST:'127.0.0.1:9099',ANTHROPIC_BASE_URL:'http://127.0.0.1:5601',ANTHROPIC_API_KEY:'test',DAILY_PER_STUDENT:'2',DAILY_TOTAL:'3',ADMIN_EMAIL:'teacher@example.com'}});let log='';fn.stdout.on('data',d=>log+=d);fn.stderr.on('data',d=>log+=d);
+try{for(let i=0;i<60;i++){if(await fetch('http://127.0.0.1:5602',{method:'OPTIONS'}).then(()=>1,()=>0))break;await new Promise(r=>setTimeout(r,300))}
+const call=async(tok,body={prompt:'mark',images:['/9j/AAAA']},origin='https://kuohappiness.github.io')=>{const r=await fetch('http://127.0.0.1:5602',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tok,origin},body:JSON.stringify(body)});const t=await r.text();return{s:r.status,o:t.trim().split('\n').map(x=>JSON.parse(x)),cors:r.headers.get('access-control-allow-origin')}};
+assert.equal((await call('bad')).s,401);assert.equal((await call(X.tok)).s,403);assert.equal((await call(A.tok,{prompt:'x',images:['zzz']})).s,400);assert.equal(calls,0);
+let r=await call(A.tok);assert.equal(r.s,200);assert.deepEqual(r.o.at(-1).result,RES);assert.equal(r.cors,'https://kuohappiness.github.io');assert.equal(seen.b.model,'claude-opus-5-6');assert.equal(seen.b.fallbacks,'default');assert.match(seen.h['anthropic-beta'],/server-side-fallback-2026-07-01/);
+mode='refusal';r=await call(A.tok);assert.equal(r.o.at(-1).error,'invalid_json');mode='429';r=await call(A.tok);assert.equal(r.o.at(-1).error,'image_rejected');mode='ok';
+assert.equal((await call(A.tok)).s,200);assert.equal((await call(A.tok)).s,429);assert.equal((await call(B.tok)).s,200);assert.equal((await call(B.tok)).s,429);assert.equal((await call(A.tok,undefined,'https://evil.example')).cors,null);console.log('ok function')}
+catch(e){console.log('FAIL api',e.stack.split('\n').slice(0,5).join('\n'),log.slice(-1500));process.exitCode=1}finally{process.kill(-fn.pid)}
+process.exit();

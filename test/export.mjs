@@ -1,0 +1,5 @@
+import puppeteer from 'puppeteer-core';import zlib from 'node:zlib';import assert from 'node:assert/strict';
+const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox'],headless:true}),p=await b.newPage();await p.setViewport({width:1080,height:810});const er=[];p.on('pageerror',e=>er.push(e.message));
+await p.goto('file:///mnt/project-files/pet-site/pet-reading-site.html',{waitUntil:'domcontentloaded'});await p.type('#nm','小明');await p.click('button[type=submit]');await p.waitForSelector('[data-act=export]');
+await p.evaluate(()=>{user.results.p1={score:3,total:5,ans:[],at:1};saveStore()});await p.click('[data-act=export]');await p.waitForSelector('#expcode');const c=await p.$eval('#expcode',e=>e.value);const o=JSON.parse(zlib.gunzipSync(Buffer.from(c.slice(5),'base64')));assert.equal(o.name,'小明');assert.equal(o.results.p1.score,3);
+await p.screenshot({path:'export.png'});await p.click('[data-act=expcopy]');await new Promise(r=>setTimeout(r,200));console.log(await p.$eval('.toast',e=>e.textContent),er);await b.close();
