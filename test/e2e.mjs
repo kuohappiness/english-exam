@@ -88,6 +88,12 @@ try{
   await s1.click('#back');await s1.click('[data-open=journey]');g=await fr(s1,'[data-k]');await g.waitForFunction(()=>/文法/.test(document.querySelector('.log')?.innerText)&&/每日/.test(document.querySelector('.log')?.innerText),{timeout:15000});ok('progress page reads fce+daily, syncs own log');
   await f.click('[data-o]');await s0.waitForFunction(()=>document.querySelector('#stage iframe')?.title==='每日 20 分鐘英文',{timeout:15000});f=await fr(s0,'#go,#nx');ok('progress opens practice');
   await s0.click('#back');await s0.click('#up');
+  // weekly report: student sees own, every PET attempt is kept, teacher sees the student's
+  assert(await s0.evaluate(async()=>{const d=JSON.parse((await X.F.getDoc(X.F.doc(X.db,'engRecords',X.auth.currentUser.uid,'apps','pet'))).data().data);return d.log.some(e=>e.k==='p1')&&!d.results.p1&&d.log.some(e=>e.k==='p5')}));
+  await s0.click('#rep');await has(s0,'Amy 的學習週報');await has(s0,'Part 1 短文理解');await has(s0,'FCE 1-1');await has(s0,'寫作　14 / 20');await s0.screenshot({path:'report.png',fullPage:true});
+  assert(await s0.$eval('#next',e=>e.disabled));await s0.click('#prev');await has(s0,'這一週沒有練習紀錄');await s0.click('#next');await has(s0,'FCE 1-1');await s0.setViewport({width:390,height:800,hasTouch:true});await s0.screenshot({path:'report-phone.png',fullPage:true});
+  assert(await s0.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await s0.setViewport({width:1080,height:810,hasTouch:true});await s0.click('#up');
+  await t.evaluate(()=>{const r=[...document.querySelectorAll('.row')].find(x=>x.innerText.includes('amy@'));r.querySelector('[data-rep]').click()});await has(t,'Amy 的學習週報');await has(t,'Part 1 短文理解');await t.click('#up');await has(t,'老師設定');ok('weekly report');
   // import
   const old={name:'舊名字',ava:'🦊',results:{p1:{score:4,total:5,ans:[0,1,2,0,1],at:1700000000000},p2:{score:1,total:5,ans:{},at:1}},nb:{q:{'3-1|p1|0':{n:1,m:false,at:1}},w:{}}};
   const code='PET1:'+zlib.gzipSync(JSON.stringify(old)).toString('base64');

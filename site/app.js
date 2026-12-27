@@ -1,4 +1,5 @@
 import { merge3, same } from './merge.js';
+import { weekly, html as reportHtml, weekStart, range, WEEK } from './report.js';
 
 const V = '10.12.2', SDK = window.FIREBASE_SDK || `https://www.gstatic.com/firebasejs/${V}/`;
 const [{ initializeApp }, A, F] = await Promise.all(['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js'].map(f => import(SDK + f)))
@@ -140,6 +141,7 @@ async function open(app, student) {
   const r = run = { app, uid, readonly, data, timer: null };
   const save = d => {
     if (readonly || run !== r) return;
+    if (app === 'pet') petLog(d, r.data);
     r.data = d;
     if (!lset(curKey(app, uid), d)) setSync('err', '這台裝置空間不足');
     clearTimeout(r.timer); r.timer = setTimeout(() => sync(r), 2000);
@@ -173,6 +175,14 @@ async function open(app, student) {
   const f = document.createElement('iframe');
   f.title = APPS[app].name; f.allow = 'camera; microphone; autoplay; clipboard-write'; f.srcdoc = html;
   stage.replaceChildren(f);
+}
+// PET 只留每一部分最後一次的成績，重做會蓋掉。每週報告要看得到每一次，所以另外記在 log。
+// 以這裡的 log 為準，練習頁裡的那份可能是舊的
+function petLog(d, before) {
+  const res = d.results || {}, nb = d.nb || {}, wiped = ![res, nb.q, nb.w].some(o => o && Object.keys(o).length);
+  const log = wiped ? [] : [...(before.log || [])], seen = new Set(log.map(e => e.id));
+  for (const [k, x] of Object.entries(res)) if (x && typeof x.at === 'number' && !seen.has(k + '@' + x.at)) log.push({ id: k + '@' + x.at, k, at: x.at, score: x.score, total: x.total });
+  if (log.length || before.log) d.log = log.slice(-400); else delete d.log;
 }
 async function savePhoto(ref, blob) {
   // Firestore 一筆最多 1 MB，太大的照片存縮小版；AI 批改仍用原本那張
@@ -210,6 +220,25 @@ async function mark(prompt, { images = [], signal, onText } = {}, readonly) {
   return end.result;
 }
 
+/* ---------- 每週報告 ---------- */
+let tagsJob = null;
+const tags = () => tagsJob ||= fetch('tags.json').then(r => { if (!r.ok) throw 0; return r.json(); }).catch(() => { tagsJob = null; return {}; });
+async function report(student) {
+  leave();
+  const u = me, uid = student ? student.uid : me.uid, name = student ? student.name : me.displayName || me.email;
+  main.innerHTML = '<p class="card">正在整理報告…</p>'; scrollTo(0, 0);
+  const keys = Object.keys(APPS), [map, ...got] = await Promise.all([tags(), ...keys.map(k => peek(k, uid, !!student))]);
+  if (me !== u || run) return;
+  const recs = Object.fromEntries(keys.map((k, i) => [k, got[i]])), now = weekStart(Date.now());
+  const draw = start => {
+    main.innerHTML = `<header><h1>每週報告</h1><button class="quiet" id="up">← 選單</button></header>
+      <nav class="row weeks" aria-label="選擇哪一週"><button class="quiet" id="prev">← 前一週</button><span role="status">${start === now ? '這一週（到現在為止）' : range(start)}</span><button class="quiet" id="next" ${start === now ? 'disabled' : ''}>後一週 →</button></nav>
+      <section class="card" id="report">${reportHtml(weekly(recs, start, map), name)}</section>`;
+    $('#up').onclick = home; $('#prev').onclick = () => draw(start - WEEK); $('#next').onclick = () => draw(start + WEEK);
+  };
+  draw(now);
+}
+
 /* ---------- 選單 ---------- */
 function leave() {
   const r = run; run = null;
@@ -233,12 +262,13 @@ function home() {
   main.innerHTML = `<header><div><h1>英檢練習</h1><p>${esc(me.displayName || me.email)}</p></div><button class="quiet" id="out">登出</button></header>
     ${note ? `<p class="card note" role="status">${esc(note)}</p>` : ''}
     <h2>今天要練哪一個？</h2>
-    <div class="apps">${appCard('pet')}${card('fce', 'FCE', 'B2 First：練習、每日英文、進度', 'data-group="fce"')}</div>
+    <div class="apps">${appCard('pet')}${card('fce', 'FCE', 'B2 First：練習、每日英文、進度', 'data-group="fce"')}${card('report', '每週報告', '這週練了什麼、常錯什麼、下一步做什麼', 'id="rep"')}</div>
     <details class="card"><summary>匯入舊網站的紀錄</summary><p>在舊的 PET 網站按「匯出紀錄」，複製後貼在這裡。現在的紀錄會保留，兩邊會合併。</p><textarea id="code" rows="4" aria-label="匯出的紀錄" autocomplete="off" spellcheck="false"></textarea><button id="imp">匯入</button><p id="impmsg" role="status"></p></details>
     <div id="admin"></div>`;
   $('#out').onclick = async () => { await A.signOut(auth); };
   main.querySelectorAll('[data-open]').forEach(b => b.onclick = () => open(b.dataset.open));
   main.querySelector('[data-group]').onclick = e => { group = e.currentTarget.dataset.group; home(); scrollTo(0, 0); };
+  $('#rep').onclick = () => report();
   $('#imp').onclick = importOld;
   if (admin) drawAdmin();
 }
@@ -273,7 +303,7 @@ async function drawAdmin() {
   const emails = acc.exists() ? acc.data().emails : [], studs = recs.docs.map(d => ({ uid: d.id, ...d.data() })).filter(s => s.uid !== me.uid);
   box.innerHTML = `<section class="card"><h2>老師設定</h2>
     <h3>可以使用的學生</h3><p>一行一個 Google 帳號。不在名單上的人登入後看不到題目。</p><textarea id="emails" rows="4" aria-label="學生的 Google 帳號" autocapitalize="none" spellcheck="false">${esc(emails.join('\n'))}</textarea><button id="saveem">儲存名單</button><p id="emmsg" role="status"></p>
-    <h3>學生紀錄</h3>${studs.length ? studs.map((s, i) => `<div class="row"><span>${esc(s.name)}<small>${esc(s.email)}</small></span>${Object.keys(APPS).map(a => `<button class="quiet" data-see="${i}" data-app="${a}" ${metas[a] ? '' : 'disabled'}>${APPS[a].short}</button>`).join('')}</div>`).join('') : '<p>學生登入過後，會出現在這裡。</p>'}
+    <h3>學生紀錄</h3>${studs.length ? studs.map((s, i) => `<div class="row"><span>${esc(s.name)}<small>${esc(s.email)}</small></span><button data-rep="${i}">週報</button>${Object.keys(APPS).map(a => `<button class="quiet" data-see="${i}" data-app="${a}" ${metas[a] ? '' : 'disabled'}>${APPS[a].short}</button>`).join('')}</div>`).join('') : '<p>學生登入過後，會出現在這裡。</p>'}
     <h3>更新題目</h3><p>選擇 Claude 給你的題目檔（.engpack）。</p><input type="file" id="pack" multiple aria-label="題目檔"><p id="packmsg" role="status"></p></section>`;
   $('#saveem').onclick = async () => {
     const list = [...new Set($('#emails').value.toLowerCase().split(/[\s,，;；]+/).filter(Boolean))], bad = list.filter(e => !/^[^@]+@[^@]+\.[^@]+$/.test(e));
@@ -281,6 +311,7 @@ async function drawAdmin() {
     try { await F.setDoc(F.doc(db, 'engConfig', 'access'), { emails: list }); $('#emmsg').textContent = `已儲存，共 ${list.length} 位。`; } catch { $('#emmsg').textContent = '沒有存成功，請再試一次。'; }
   };
   box.querySelectorAll('[data-see]').forEach(b => b.onclick = () => open(b.dataset.app, studs[b.dataset.see]));
+  box.querySelectorAll('[data-rep]').forEach(b => b.onclick = () => report(studs[b.dataset.rep]));
   $('#pack').onchange = async e => {
     const say = t => { $('#packmsg').textContent = t; };
     // 題目檔先傳，音檔才有地方放
@@ -321,7 +352,7 @@ async function drawAdmin() {
 /* ---------- 登入 ---------- */
 function gate(text = '') {
   main.hidden = false;
-  main.innerHTML = `<div class="gate card"><h1>英檢練習</h1><p>用 Google 帳號登入，換裝置也能接著練習。</p><button id="in">用 Google 登入</button><p role="status">${text}</p><p class="small">會用到你的名字和 Google 帳號。成績、錯題本和作文會存在你的帳號，老師也看得到。</p></div>`;
+  main.innerHTML = `<div class="gate card"><h1>英檢練習</h1><p>用 Google 帳號登入，換裝置也能接著練習。</p><button id="in">用 Google 登入</button><p role="status">${text}</p><p class="small">會用到你的名字和 Google 帳號。成績、錯題本和作文會存在你的帳號，老師也看得到，每週也會收到學習報告。</p></div>`;
   $('#in').onclick = async () => {
     const p = new A.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
     try { await A.signInWithPopup(auth, p); } catch (e) {
